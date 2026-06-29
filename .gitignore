@@ -1,0 +1,14 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# PyInstaller build output
+build/
+dist/
+
+# Debug comms transcript (created when the app runs under --debug)
+COM_log.txt
+
+# Session CSVs written at runtime. Test fixtures live in fixtures/ and are
+# tracked; this only ignores stray exports dropped in the project root.
+/*.csv
