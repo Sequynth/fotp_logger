@@ -6,9 +6,19 @@ __pycache__/
 build/
 dist/
 
+# Version baked in by fotp_logger.spec at build time (regenerated every build)
+_build_version.py
+
+# Splash design candidates (assets/generate_splash.py --candidates); only the
+# chosen assets/fotp_splash.png is tracked
+assets/fotp_splash_?.png
+
 # Debug comms transcript (created when the app runs under --debug)
 COM_log.txt
 
 # Session CSVs written at runtime. Test fixtures live in fixtures/ and are
 # tracked; this only ignores stray exports dropped in the project root.
 /*.csv
+
+# Project virtual environment (see README "Building")
+.venv/

@@ -17,7 +17,7 @@ A real-time 4-probe temperature logger for FOTP sensors. Connects to the sensor 
 - **Calibration** — single-point probe calibration from the GUI: enter target temperature, worker thread reads a fresh value, computes delta, sends the calibration command, and reports the ACK
 - **CSV export** — full session or a named measurement window; the measurement name is the default filename
 - **Standalone CSV plotter** (`csv_plotter.py`) — opens any FOTP session CSV via File menu, drag-and-drop, or CLI argument; no live connection required
-- **Single-file EXE build** — `build.bat` produces `dist/FOTP_Logger.exe` via PyInstaller (no Python install needed on the target machine)
+- **Single-file EXE build** — `build.ps1` produces `dist/FOTP_Logger.exe` via PyInstaller and deploys it to the shared software folder (no Python install needed on the target machine)
 - **Debug comms log** — `--debug` flag writes a hex-level COM transcript to `COM_log.txt`
 
 ---
@@ -27,14 +27,17 @@ A real-time 4-probe temperature logger for FOTP sensors. Connects to the sensor 
 ```
 fotp_logger.py      Entry point: argument parsing, dark Fusion palette, launches MainWindow
 config.py           Shared constants (probe count, colors, serial timeouts) and comms logger
+version.py          App version string from `git describe` (baked into the EXE at build time)
+startup_splash.py   Updates/closes the EXE's startup splash (no-op when run from source)
 serial_worker.py    QThread that owns the COM port, polls probes, and handles calibration
 analysis.py         Pure maths: linear regression, exponential fit, stability assessment
 ui.py               All Qt widgets — MainWindow, MeasurementWindow, calibration dialog
 csv_plotter.py      Standalone CSV replay tool (separate entry point)
-requirements.txt    Python dependencies
-build.bat           One-click PyInstaller EXE build script
+requirements.txt    Runtime dependencies
+requirements-dev.txt Build tooling (PyInstaller, Pillow); includes requirements.txt
+build.ps1           Builds the one-file EXE from .venv and copies it to the deploy folder
 fotp_logger.spec    PyInstaller build recipe (hand-tuned; edit directly)
-assets/             Application icon (fotp_icon.png/.ico) and generate_icon.py
+assets/             App icon (fotp_icon.png/.ico), startup splash (fotp_splash.png) and their generators
 fixtures/           Sample session CSVs for testing / replaying in csv_plotter.py
 ```
 
@@ -47,13 +50,15 @@ fixtures/           Sample session CSVs for testing / replaying in csv_plotter.p
 - pyqtgraph ≥ 0.13
 - pyserial ≥ 3.5
 - numpy + scipy (for exponential fitting in `analysis.py`)
-- PyInstaller ≥ 6.0 (only for building the EXE)
 
-Install everything at once:
+Install the runtime dependencies:
 
 ```bash
 pip install -r requirements.txt
 ```
+
+Building the EXE additionally needs PyInstaller (and Pillow for the icon
+generator); both are in `requirements-dev.txt` — see below.
 
 ---
 
@@ -75,19 +80,72 @@ python fotp_logger.py --debug
 
 ## Building a standalone EXE (Windows)
 
-```bat
-build.bat
+Builds use the project's own virtual environment, `.venv` (git-ignored). Create it once:
+
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-This runs `pip install -r requirements.txt` then `pyinstaller fotp_logger.spec`. The resulting executable is at `dist\FOTP_Logger.exe`. Build options (single-file, windowed, app icon, bundled assets) live in `fotp_logger.spec` — edit that file to change them.
+Then build and deploy with one command:
 
-### Regenerating the icon (optional)
-
-The icon is committed under `assets/`. To rebuild it from `assets/generate_icon.py` you also need **Pillow** (`pip install pillow`); it is a build-time tool only and is not in `requirements.txt`:
-
-```bash
-python assets/generate_icon.py   # rewrites assets/fotp_icon.png and .ico
+```powershell
+.\build.ps1             # build dist\FOTP_Logger.exe and copy it to the deploy folder
+.\build.ps1 -SkipCopy   # build only
+.\build.ps1 -SkipBuild  # only (re-)copy the existing dist\FOTP_Logger.exe
 ```
+
+The deploy folder is `O:\Permanent\Fischer_J\Software\FOTP_Logger` (override with
+`-DeployDir <path>`); an existing `FOTP_Logger.exe` there is overwritten and the
+copy's size is checked. The script stops on the first error. If the copy fails
+because `FOTP_Logger.exe` is still running from the deploy folder (Windows locks
+running executables), close it and re-run with `-SkipBuild`.
+
+The result is a single self-contained file — the target machine needs no Python.
+Build options (one-file only, windowed, no UPX, app icon, bundled assets, trimmed
+Qt DLLs) live in `fotp_logger.spec`, whose header explains why a one-directory
+build must not be used.
+
+Because a one-file EXE spends several seconds unpacking before the window
+appears, the EXE shows a **startup splash** (`assets/fotp_splash.png`) within a
+second of the double-click. Its status strip reads `Starting FOTP Logger
+<version>...`, then `Loading libraries...`, and it closes once the main window
+has painted (or if startup fails). The splash is drawn by PyInstaller's
+bootloader with a bundled Tcl/Tk, so **building needs Tcl/Tk in the build
+Python** — the python.org installer includes it by default (check with
+`.venv\Scripts\python.exe -c "import tkinter"`). A source run never shows a
+splash.
+
+### Versioning
+
+The version shown in the window title is the output of
+`git describe --tags --always --dirty`: the tag on a tagged commit (`v0.1.0`),
+`v0.1.0-3-g1a2b3c4` three commits after it, just the commit hash while there are
+no tags, plus `-dirty` for uncommitted changes (`unknown` without git or outside
+a checkout). **To bump the version, tag a commit** — there is no constant to edit:
+
+```powershell
+git tag v0.2.0
+.\build.ps1
+```
+
+A source run asks git directly. The EXE has no git at run time, so the build runs
+the same command, writes the git-ignored `_build_version.py`, bundles it, and
+prints `FOTP Logger version: ...` in the build log. Build from a clean, tagged
+commit so the deployed EXE doesn't report `-dirty`.
+
+### Regenerating the icon and splash (optional)
+
+The icon and splash images are committed under `assets/`. To rebuild them from their generator scripts you also need **Pillow**; it is a build-time tool only, installed into `.venv` by `requirements-dev.txt`:
+
+```powershell
+.venv\Scripts\python.exe assets/generate_icon.py                  # rewrites assets/fotp_icon.png and .ico
+.venv\Scripts\python.exe assets/generate_splash.py                # rewrites assets/fotp_splash.png
+.venv\Scripts\python.exe assets/generate_splash.py --candidates   # all designs as fotp_splash_A/B/C.png (git-ignored)
+```
+
+The splash keeps its bottom 34 px empty: the bootloader writes the status text
+there (`text_pos` in `fotp_logger.spec`). Change both together.
 
 ---
 

@@ -11,11 +11,17 @@ import sys
 import os
 import argparse
 
+# First, before the heavy imports below: importing it sets the startup splash
+# to "Loading libraries...", since these imports are most of the startup time
+# after the one-file exe has unpacked. A no-op in a source run.
+from startup_splash import SPLASH
+
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtGui import QColor, QPalette, QIcon
 
 import config
 from ui import MainWindow
+from version import app_version
 
 
 def _apply_dark_palette(app):
@@ -37,6 +43,24 @@ def _apply_dark_palette(app):
 
 
 def main():
+    # The splash must go on every path out of startup, including an exception
+    # (the bootloader would also close it once this process exits, but a
+    # failure dialog should not sit behind an always-on-top splash). close()
+    # is idempotent and a no-op without a splash.
+    try:
+        # the reference keeps the window alive
+        app, _win = _build_application()
+    finally:
+        SPLASH.close()
+
+    sys.exit(app.exec_())
+
+
+def _build_application():
+    """Create the QApplication and the main window, and show it.
+
+    Updates the startup splash on the way; the caller closes it.
+    Returns ``(app, main_window)``."""
     # Tell Windows this is a distinct app so the taskbar shows our icon instead
     # of the generic python.exe icon.  Must be called before QApplication().
     if sys.platform == "win32":
@@ -64,9 +88,12 @@ def main():
     if os.path.isfile(_icon_path):
         app.setWindowIcon(QIcon(_icon_path))
 
+    SPLASH.update(f"FOTP Logger {app_version()}: building window...")
     win = MainWindow(debug=args.debug)
     win.show()
-    sys.exit(app.exec_())
+    # Let the window paint before the splash goes, so there is no blank gap
+    app.processEvents()
+    return app, win
 
 
 if __name__ == "__main__":

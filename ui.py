@@ -27,6 +27,7 @@ from config import (comms_log, _LOG_PATH, NUM_PROBES, asset_path,
 from analysis import (linear_fit_series, exp_fit_series, compute_stability,
                       ProbeStatus, ProbeStability, probe_stats, slice_by_time)
 from serial_worker import SerialWorker
+from version import app_version
 
 
 def _parse_timestamp(s: str) -> datetime:
@@ -488,7 +489,7 @@ class MainWindow(QMainWindow):
     def __init__(self, debug: bool = False):
         super().__init__()
         self._debug = debug
-        self.setWindowTitle("FOTP Logger – 4-Probe Temperature Monitor")
+        self.setWindowTitle(f"FOTP Logger {app_version()} – 4-Probe Temperature Monitor")
         _icon_path = asset_path("fotp_icon.png")
         if os.path.isfile(_icon_path):
             self.setWindowIcon(QIcon(_icon_path))
