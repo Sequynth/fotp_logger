@@ -12,13 +12,14 @@ A real-time 4-probe temperature logger for FOTP sensors. Connects to the sensor 
 - **Real-time plotting** — all four probes drawn simultaneously; full session history rendered using peak-downsampling and clip-to-view for smooth scrolling even after hours of data
 - **Flexible X-axis modes** — Full (entire history), Follow (rolling window), Manual/Fixed (free pan/zoom); the mode switches automatically when the user drags the plot
 - **Y-axis control** — auto-range or manual limits; both axes sync back to the spinboxes on mouse pan/zoom
-- **Stability indicator** — per-probe status (Collecting → Stable / Unstable) with a configurable rolling window and threshold
-- **Measurements** — place named time-window markers on the live plot; each measurement opens a detail window with per-probe statistics, linear drift and exponential saturation fits
+- **Stability indicator** — overall Stable / Unstable LED plus per-probe status (collecting, σ, stale) with a configurable rolling window and threshold
+- **Probe naming** — rename probes inline (names flow into the legend and CSV headers) and show/hide individual curves
+- **Measurements** — place named time-window markers on the live plot; each measurement can be opened in an analysis window with per-probe statistics and on-demand linear drift / exponential saturation fits
 - **Calibration** — single-point probe calibration from the GUI: enter target temperature, worker thread reads a fresh value, computes delta, sends the calibration command, and reports the ACK
 - **CSV export** — full session or a named measurement window; the measurement name is the default filename
 - **Standalone CSV plotter** (`csv_plotter.py`) — opens any FOTP session CSV via File menu, drag-and-drop, or CLI argument; no live connection required
 - **Single-file EXE build** — `build.ps1` produces `dist/FOTP_Logger.exe` via PyInstaller and deploys it to the shared software folder (no Python install needed on the target machine)
-- **Debug comms log** — `--debug` flag writes a hex-level COM transcript to `COM_log.txt`
+- **Debug mode** — `--debug` writes a hex-level COM transcript to `COM_log.txt` and adds buttons to open that log and reload a saved session CSV
 
 ---
 
@@ -34,7 +35,9 @@ analysis.py         Pure maths: linear regression, exponential fit, stability as
 ui.py               All Qt widgets — MainWindow, MeasurementWindow, calibration dialog
 csv_plotter.py      Standalone CSV replay tool (separate entry point)
 requirements.txt    Runtime dependencies
-requirements-dev.txt Build tooling (PyInstaller, Pillow); includes requirements.txt
+requirements-dev.txt Dev/build tooling (pytest, PyInstaller, Pillow); includes requirements.txt
+check.py            One-command source check: compile + import every module, run pytest
+tests/              pytest suite for the Qt-free modules (analysis, startup_splash)
 build.ps1           Builds the one-file EXE from .venv and copies it to the deploy folder
 fotp_logger.spec    PyInstaller build recipe (hand-tuned; edit directly)
 assets/             App icon (fotp_icon.png/.ico), startup splash (fotp_splash.png) and their generators
@@ -57,8 +60,8 @@ Install the runtime dependencies:
 pip install -r requirements.txt
 ```
 
-Building the EXE additionally needs PyInstaller (and Pillow for the icon
-generator); both are in `requirements-dev.txt` — see below.
+Running the tests and building the EXE additionally need pytest, PyInstaller
+and Pillow (for the asset generators); all are in `requirements-dev.txt`, see below.
 
 ---
 
@@ -74,7 +77,21 @@ Enable the serial comms debug log:
 python fotp_logger.py --debug
 ```
 
-`COM_log.txt` is written next to the executable (or the script when run from source). It records every raw byte sent/received plus calibration and poll-interval events.
+`COM_log.txt` is written next to the executable (or the script when run from source). It records every raw byte sent/received plus calibration and poll-interval events. Debug mode also adds a **Data Logging** box to the left panel with **Open COM Log** and **Load Session (CSV)** (reloads a previously saved session into the live window, first sample at t = 0).
+
+---
+
+## Checking changes
+
+There is no linter. One command compiles and imports every top-level module and runs the pytest suite in `tests/`:
+
+```powershell
+.venv\Scripts\python.exe check.py     # or: python check.py
+```
+
+It prints `CHECK OK`, or `CHECK FAILED` with a non-zero exit code. Modules are discovered automatically, so a new `*.py` file needs no change to the script. The tests cover only the Qt-free, device-free modules (`analysis`, `startup_splash`); add new ones as `tests/test_<module>.py`. pytest is in `requirements-dev.txt`.
+
+GUI behaviour can't be unit-tested here. Check it by replaying a recorded session instead: `python csv_plotter.py fixtures/2ProbeTest.csv` (or `fixtures/measurementData.csv`).
 
 ---
 
@@ -153,15 +170,21 @@ there (`text_pos` in `fotp_logger.spec`). Change both together.
 
 ### 1. Connect
 
-Click the **⚙** (settings) button to open the connection settings panel and choose the COM port and baud rate. Then click **Connect**. The status bar confirms the connection. All four probe curves appear immediately as readings arrive.
+First select a CSV data file in the **Data File** section using **Browse…**. The logger writes every incoming sample to that file in real time, so **Connect** stays disabled until a file is chosen.
 
-Before connecting, select a CSV data file in the **Data File** section using **Browse…** — the logger writes every incoming sample to that file in real time.
+Click **⚙ Settings** to open the connection settings dialog and choose the COM port (**⟳** refreshes the list), baud rate, data bits, stop bits and parity. Then click **Connect**. The status bar confirms the connection, and the probe curves appear as readings arrive. While the mouse is over the plot, the status bar shows the cursor position (*t*, *T*).
+
+In **Current Temperatures**, each probe row has a checkbox to show or hide its curve and an editable name. The name is used in the legend, the measurement windows and the CSV header (commas are stripped).
 
 ### 2. Poll interval
 
 Adjust the **Poll interval** spinbox (seconds) while connected; the new rate takes effect on the next cycle without reconnecting.
 
-### 3. Axis controls
+### 3. Stability
+
+The **Temperature Stability** box shows an overall Stable / Unstable LED and one line per probe. A probe is *stable* when the standard deviation of its readings over the last *N* seconds (**over (s)**) is at most the threshold (**Std. Dev <= (°C)**). Each line shows *collecting…* until the window has enough data, then σ and the age of the last reading. A probe that hasn't reported for several poll intervals is shown as *stale*.
+
+### 4. Axis controls
 
 | Control | Behaviour |
 |---------|-----------|
@@ -171,23 +194,31 @@ Adjust the **Poll interval** spinbox (seconds) while connected; the new rate tak
 | Mouse pan/zoom | Automatically switches X to Manual and Y to Fixed; spinboxes update to match |
 | **Y auto** checkbox | Auto-range on Y; uncheck to set Min/Max manually |
 
-### 4. Measurements
+### 5. Measurements
 
-Drag on the plot to select a time range (a highlighted region appears), then click **New Measurement**. The measurement is auto-named (M 1, M 2, …); double-click its entry in the list to rename it. Two draggable vertical handles define the window boundaries. A detail window opens showing:
+Left-drag on the plot to select a time range (a highlighted region appears; a plain left-click clears it), then click **➕ New Measurement**. The measurement is auto-named (M 1, M 2, …); double-click its entry in the list to rename it. Two draggable vertical handles on the plot define the window boundaries.
 
-- Per-probe mean, std, min, max over the window
-- **Linear fit** — slope in °C/s and °C/min
-- **Exponential fit** — saturation temperature *T*_sat, time constant *τ*, and specific absorption rate (SAR = *A*/*τ*)
+The buttons under the list act on the selected measurement:
 
-Fits clear when you start dragging a handle and recompute on release. Periodic re-fitting stops once data exists past the end marker (the measurement window is "closed").
+| Button | Action |
+|--------|--------|
+| **💾** | Export the measurement's data to CSV (name pre-filled as filename) |
+| **🔍** | Open the analysis window (or bring it to the front) |
+| **🗑** | Delete the measurement; the recorded data stays |
 
-Click **Save CSV** in the measurement window to export just that window; the measurement name is pre-filled as the filename.
+The analysis window shows the measurement's data with per-probe *n*, min, max, mean, σ and span. Fits run only on request:
 
-### 5. Calibration
+- **📈 Linear Fit** — slope in °C/s per probe
+- **📈 Exponential Fit** — fits *T* = *T*_sat − *A*·exp(−*t* / *t*_change) and reports the saturation temperature *T*_sat, time constant *t*_change, and initial slope SAR = *A* / *t*_change (°C/s). A fit the data can't determine is flagged *unreliable*.
+- **✖ Clear Fit** — removes the fit curves
+
+While a fit is shown, it clears as soon as you drag a handle and recomputes when you release it. It also re-fits about once a second as new data arrives, and stops once data exists past the end marker (the measurement window is "closed"). **💾 Save to CSV** in the analysis window exports just that window.
+
+### 6. Calibration
 
 Each probe row in the left panel has a **Cal** button and a target temperature spinbox. Set the reference temperature in the spinbox and click **Cal**; the worker thread reads a fresh value, computes the signed delta in tenths of °C, sends the calibration command, and reports the result in the status bar. The Cal button is disabled until the first reading arrives.
 
-### 6. Export data
+### 7. Export data
 
 The **Save Data to CSV** section in the left panel has two buttons:
 
@@ -235,9 +266,11 @@ Default serial settings: **9600 baud, 8N1**. All parameters are adjustable in th
 
 ## Architecture notes
 
-- **`SerialWorker`** runs in its own `QThread`; all communication with the GUI is through Qt signals (`data_ready`, `cal_result`, `error_signal`). Calibration and poll-interval changes are sent via thread-safe queues.
-- **Slow polling alignment**: when `poll_interval ≥ 1 s`, all probes in a cycle are timestamped to the cycle's mean wall-clock time so CSV rows align cleanly.
-- **`analysis.py`** is pure Python/NumPy with no Qt dependency — independently testable.
+- **`SerialWorker`** runs in its own `QThread`; all communication with the GUI is through Qt signals (`data_ready`, `cal_result`, `status_signal`, `error_signal`). Calibration and poll-interval changes are sent via thread-safe queues.
+- **Two timestamps per sample**: a `monotonic()` clock for the plot's x-axis (immune to wall-clock jumps) and a wall-clock `datetime` for CSV rows, both captured in the worker thread when the reply arrives.
+- **Slow polling alignment**: when `poll_interval ≥ 1 s`, all probes in a cycle are re-stamped to the cycle's mean timestamp (both clocks) so the four probes share one CSV row.
+- **Decoupled rendering**: incoming data only fills buffers; a 5 Hz timer redraws the curves that changed, so plotting never delays signal delivery or CSV writes.
+- **`analysis.py`** is pure Python/NumPy/SciPy with no Qt dependency and no I/O, so it is covered by the pytest suite.
 - **Fit thread safety**: each `MeasurementWindow` tracks a generation counter (`_fit_seq`) so stale fit results from a superseded worker are discarded silently.
 - **Close safety**: `MeasurementWindow.closeEvent` waits up to 3 s for an in-flight fit worker before accepting; a `destroyed` signal on the window nulls the back-reference in the main window so there is no dangling pointer.
 

@@ -20,20 +20,21 @@ pip install -r requirements.txt  # runtime deps (PyQt5, pyqtgraph, pyserial, num
 
 # Build: uses ONLY the project venv (.venv, git-ignored). One-time setup:
 py -3.13 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements-dev.txt   # + PyInstaller, Pillow
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt   # + pytest, PyInstaller, Pillow
 .\build.ps1             # PyInstaller → dist\FOTP_Logger.exe, then copy to
                         #   O:\Permanent\Fischer_J\Software\FOTP_Logger (shared deploy folder)
 .\build.ps1 -SkipCopy   # build only (use this when you don't mean to deploy)
 .\build.ps1 -SkipBuild  # re-copy existing build only
 ```
 
-There is **no test suite and no linter configured**. Verify changes in two steps:
+There is **no linter configured**. Verify changes in two steps:
 
-1. Compile + import smoke check (pre-approved in `.claude/settings.json`):
-   ```bash
-   python -m py_compile analysis.py ui.py serial_worker.py config.py version.py startup_splash.py fotp_logger.py
-   python -c "import fotp_logger, ui, serial_worker, analysis, config, version; print('IMPORT OK')"
-   ```
+1. `python check.py` (or `.venv\Scripts\python.exe check.py`; pre-approved in
+   `.claude/settings.json`). It compiles and imports every top-level `*.py`
+   (discovered, so new modules need no edits here) and runs the pytest suite
+   in `tests/`; it prints `CHECK OK` and exits non-zero on any failure. The
+   tests cover only the Qt-free, device-free modules (`analysis`,
+   `startup_splash`); add tests there in `tests/test_<module>.py`.
 2. Behavioral check by **replaying a recorded session** — a live device is usually
    not available. `fixtures/2ProbeTest.csv` and `fixtures/measurementData.csv` are
    kept for exactly this; load them with `python csv_plotter.py fixtures/<file.csv>`

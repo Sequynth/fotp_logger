@@ -1,0 +1,15 @@
+# Development and build tooling. Install into the project venv with:
+#   .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+# This pulls in requirements.txt (the runtime dependencies) as well.
+
+-r requirements.txt
+
+# Tests (python check.py runs them; see tests/ and pytest.ini)
+pytest==9.1.1
+
+# Freezing to a standalone executable (see fotp_logger.spec / build.ps1)
+pyinstaller==6.20.0
+
+# Asset generator only (assets/generate_icon.py). Never imported by the app,
+# and excluded from the frozen bundle in fotp_logger.spec.
+pillow==12.1.1
